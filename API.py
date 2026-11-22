@@ -1,0 +1,317 @@
+#-------IMPORTING LIBRARIES--------------#
+from fastapi import FastAPI,HTTPException
+from pydantic import BaseModel, Field
+
+import json
+import os
+
+#------------#
+app = FastAPI()
+#------------#
+
+#------INITIALIAZING JSON FILES(WHO IS JSON?)----------#
+BASE_FOLDER = os.path.dirname(os.path.abspath(__file__))
+#print(BASE_FOLDER)
+STUDENT_FILE = os.path.join(BASE_FOLDER,"students.json")
+#print(STUDENT_FILE)
+ADMIN_FILE = os.path.join(BASE_FOLDER,"admins.json")
+#print(ADMIN_FILE)
+ISSUES_FILE = os.path.join(BASE_FOLDER,"issues.json")
+#print(ISSUES_FILE)
+COMMENTS_FILE = os.path.join(BASE_FOLDER,"comments.json")
+
+intial_students = [
+    {"roll":"IC2026001","banned":False,"subscribed_to":[]},
+    {"roll":"IC2026006","banned":False,"subscribed_to":[]},
+    {"roll":"BC2026029","banned":False,"subscribed_to":[]},
+    {"roll":"IC2026052","banned":False,"subscribed_to":[]}
+]
+
+intial_issues = [
+    {"uid":0,"author":"IC2026006","title":"Readywire not working","body":"","status":"open","subs":["IC2026006"]}
+]
+
+initial_comment = [
+     {"roll":"IC2026006","uid":0,"body":"","solution":False,"comment_no":1,"votes":[]}
+]
+#-----HELPER FUNCTIONS-----#
+def student_exists(roll_no:str) -> bool:
+    if not os.path.exists(STUDENT_FILE):
+        with open(STUDENT_FILE,"w",encoding="utf-8") as file:
+            json.dump(intial_students,file,indent=2)
+
+    with open(STUDENT_FILE,"r",encoding="utf-8") as file:
+        student_list = json.load(file)
+        for student in student_list:
+            if(roll_no == student.get("roll")):
+                return True 
+    return False
+
+def is_banned(roll_no: str) -> bool:
+    if not os.path.exists(STUDENT_FILE):
+        with open(STUDENT_FILE,"w",encoding="utf-8") as file:
+            json.dump(intial_students,file,indent=2)
+    
+    with open(STUDENT_FILE, "r", encoding="utf-8") as file:
+        student_list = json.load(file)
+    for student in student_list:
+        if student.get("roll") == roll_no:
+            return student["banned"]
+    return False
+
+def issue_exists(uid:int) -> bool:
+    if not os.path.exists(ISSUES_FILE):
+            with open(ISSUES_FILE,"w",encoding="utf-8") as file:
+                json.dump(intial_issues,file,indent=2)
+
+    with open(ISSUES_FILE,"r",encoding="utf-8") as file:
+        issue_list = json.load(file)
+        for issue in issue_list:
+            if(uid == issue.get("uid")):
+                return True
+    return False
+
+def new_issue_id() -> int:
+    if not os.path.exists(ISSUES_FILE):
+                with open(ISSUES_FILE,"w",encoding="utf-8") as file:
+                    json.dump(intial_issues,file,indent=2)
+
+    with open(ISSUES_FILE,"r",encoding="utf-8") as file:
+            issue_list = json.load(file)
+            issue_list.sort(reverse = True, key= lambda x:x["uid"])
+            return issue_list[0].get("uid")+1
+
+def init_comment(comment: dict):
+    if not os.path.exists(COMMENTS_FILE):
+        with open(COMMENTS_FILE, "w", encoding="utf-8") as file:
+            json.dump(initial_comment, file, indent=2)
+
+    with open(COMMENTS_FILE, "r+", encoding="utf-8") as file:
+        data = json.load(file)
+        data.append(comment)
+        file.seek(0)
+        file.truncate()
+        json.dump(data, file, indent=2)
+
+def new_comment_id(uid:int) -> int:
+    if not os.path.exists(COMMENTS_FILE):
+        with open(COMMENTS_FILE, "w", encoding="utf-8") as file:
+            json.dump(initial_comment, file, indent=2)
+
+    with open(COMMENTS_FILE, "r", encoding="utf-8") as file:
+        comment_list = json.load(file)
+        numbers = []
+        for c in comment_list:
+            if c["uid"] == uid:
+                numbers.append(c["comment_no"])
+        numbers.sort(reverse=True)
+        return max(numbers[0],default=0)+1
+
+#---- STUDENT(and ADMIN) ENDPOINTS----#
+#--------POSTING AN ISSUE--------------#
+class Issue_Post(BaseModel):
+    title: str = Field (min_length=1, max_length=100, examples=["Flush not working"])
+    roll: str = Field(min_length=9, max_length=9)
+    body: str = Field(examples=["Sir the flush is not working, please look into it"])
+
+@app.post("/post_issue",summary="post_an_issue",status_code=201)
+def post_issue(issue:Issue_Post):
+    if is_banned(issue.roll):
+        raise HTTPException(status_code=403, detail="You are banned and cannot post issues.")
+    
+    if(student_exists(issue.roll)):
+        new_uid = new_issue_id()
+        new_issue = {"uid":new_uid,"author":issue.roll,"title":issue.title,"body":issue.body,"status":"open","subs":[issue.roll]}
+        with open(ISSUES_FILE, "r+",encoding="utf-8") as file:
+            data = json.load(file)
+            data.append(new_issue)
+            file.seek(0)
+            file.truncate()
+            json.dump(data, file, indent=2)
+
+        init_comment({"roll": issue.roll, "uid": new_uid, "body": issue.body,"solution": False, "comment_no": 1, "votes": []})
+        return new_issue
+    else:
+        raise HTTPException(status_code=404, detail="User Not Found. Contact admin to add user.")
+
+#----------POSTING A COMMENT TO EXISITING ISSUE----------#
+class Comment_Post(BaseModel):
+    roll: str = Field(min_length=9, max_length=9)
+    uid: int = Field(description="UID of issue you want to comment on",examples=[0])
+    solution: bool = Field(default=False,description="Is your comment a solution to this problem?",examples=[False])
+    body: str = Field(min_length=5,description="Enter your comment here")
+
+@app.post("/post_comment",description="Posting a comment or solution to the issue",status_code=201)
+def post_comment(comment:Comment_Post):
+    if is_banned(comment.roll):
+        raise HTTPException(status_code=403, detail="You are banned and cannot comment.")
+    if not student_exists(comment.roll):
+        raise HTTPException(status_code=404, detail="User Not Found. Contact admin to add user.")
+    if not issue_exists(comment.uid):
+        raise HTTPException(status_code=404, detail="Issue Not Found.")
+
+    new_comment = {"roll": comment.roll, "uid": comment.uid, "body": comment.body,"solution": comment.solution, "comment_no": new_comment_id(comment.uid), "votes":[]}
+
+    with open(COMMENTS_FILE, "r+", encoding="utf-8") as file:
+        data = json.load(file)
+        data.append(new_comment)
+        file.seek(0)
+        file.truncate()
+        json.dump(data, file, indent=2)
+    return new_comment
+
+#--------------SUBSCRIBE TO AN ISSUE-------------------#
+"""When the user subsctibes, we change the STUDENT_FILE and the ISSUES_FILE"""
+@app.patch("/subscribe",description="Subscribe to an issue",status_code=200)
+def subscribe(roll:str|None = None, uid:int|None = None):
+    if(roll == None or not(student_exists(roll))):
+        raise HTTPException(status_code=404, detail="User not Found. Contact admin to add user.")
+    if is_banned(roll):
+        raise HTTPException(status_code=403, detail="You are banned and cannot subscribe.")
+    if(uid == None or not(issue_exists(uid))):
+        raise HTTPException(status_code=404, detail="Issue Not Found.")
+
+    #Changing STUDENT_FILE:
+    with open(STUDENT_FILE,"r+",encoding="utf-8") as file:
+        data = json.load(file)
+        for student in data:
+            if(student.get("roll") == roll):
+                if(uid in student["subscribed_to"]):
+                    return("user already subscribed")
+                student["subscribed_to"].append(uid)
+                break
+        file.seek(0)
+        file.truncate()
+        json.dump(data, file, indent=2)
+
+    #Changing ISSUES_FILE:
+    with open(ISSUES_FILE,"r+",encoding="utf-8") as file:
+        data = json.load(file)
+        for issue in data:
+            if(issue.get("uid")==uid):
+                issue["subs"].append(roll)
+                break
+        file.seek(0)
+        file.truncate()
+        json.dump(data,file,indent=2)
+
+    return(f"Successfully subscribed {roll} to issue {uid}!")
+
+#--------VOTE/UNVOTE ON A SOLUTION----------#
+""" Users can vote only on comments with the "solution" key's value as `True` """
+@app.patch("/vote/{roll_no}/{issue_uid}/{comment_uid}",status_code=200, description="Vote on a solution comment")
+def vote(roll_no:str,issue_uid:int, comment_uid:int):
+    if(not(student_exists(roll_no))):
+        raise HTTPException(status_code=404,detail="User does not exist")
+    if is_banned(roll_no):
+        raise HTTPException(status_code=403, detail="You are banned and cannot vote.")
+    if(not(issue_exists(issue_uid))):
+        raise HTTPException(status_code=404,detail="Issue Does not exist")
+
+    if not os.path.exists(COMMENTS_FILE):
+        with open(COMMENTS_FILE, "w", encoding="utf-8") as file:
+            json.dump(initial_comment, file, indent=2)
+
+    with open(COMMENTS_FILE,"r+",encoding="utf-8") as file:
+        data = json.load(file)
+        for comment in data:
+            if(issue_uid == comment.get("uid") and comment_uid == comment.get("comment_no")):
+                if(comment.get("solution") == False):
+                    raise HTTPException(status_code=422, detail="Cannot vote on a non-solution comment!")
+                if(roll_no in comment["votes"]):
+                    return "User Already Voted!"
+                comment["votes"].append(roll_no)
+                file.seek(0)
+                file.truncate()
+                json.dump(data,file,indent=2)
+                return "Successfully Voted!"
+
+    raise HTTPException(status_code=404, detail="Comment Does not Exist")
+
+@app.patch("/unvote/{roll_no}/{issue_uid}/{comment_uid}",status_code=200, description="Unvote a solution comment")
+def unvote(roll_no:str,issue_uid:int, comment_uid:int):
+    if is_banned(roll_no):
+        raise HTTPException(status_code=403, detail="You are banned and cannot vote.")
+    if(not(student_exists(roll_no))):
+        raise HTTPException(status_code=404,detail="User does not exist")
+    if(not(issue_exists(issue_uid))):
+        raise HTTPException(status_code=404,detail="Issue Does not exist")
+
+    if not os.path.exists(COMMENTS_FILE):
+        with open(COMMENTS_FILE, "w", encoding="utf-8") as file:
+            json.dump(initial_comment, file, indent=2)
+
+    with open(COMMENTS_FILE,"r+",encoding="utf-8") as file:
+        data = json.load(file)
+        for comment in data:
+            if(issue_uid == comment.get("uid") and comment_uid == comment.get("comment_no")):
+                if(comment.get("solution") == False):
+                    raise HTTPException(status_code=422, detail="Cannot unvote on a non-solution comment!")
+                if(not(roll_no in comment["votes"])):
+                    return "User not voted at all!"
+                comment["votes"].remove(roll_no)
+                file.seek(0)
+                file.truncate()
+                json.dump(data,file,indent=2)
+                return "Successfully unvoted!"
+
+    raise HTTPException(status_code=404, detail="Comment Does not Exist")
+
+#--------VIEW ISSUES-------#
+@app.get("/view_issues", status_code=200, description="view all issues")
+def view_issues():
+    issue_exists(0)  # Creates the issues file if it does not exist already
+    with open(ISSUES_FILE, "r", encoding="utf-8") as file:
+        issues = json.load(file)
+
+    return [
+        {
+            "uid": issue["uid"],
+            "author": issue["author"],
+            "title": issue["title"],
+            "status": issue["status"],
+            "subs_count": len(issue["subs"])
+        }
+        for issue in issues
+    ]
+
+@app.get("/view_issues/{uid}",status_code=200, description="view particular issues")
+def view_issues_2(uid:int) -> dict:
+    if issue_exists(uid):
+        with open(ISSUES_FILE, "r", encoding="utf-8") as file:
+            issues = json.load(file)
+            for issue in issues:
+                if(issue["uid"] == uid):
+                    return {"uid": issue["uid"],"author": issue["author"],"title": issue["title"],"status": issue["status"],"subs_count": len(issue["subs"])} 
+    raise HTTPException(status_code=404,detail="ISSUE NOT FOUND")
+
+#--------VIEW COMMENTS UNDER AN ISSUE--------#
+@app.get("/view_comments/{uid}", status_code=200)
+def view_comments(uid: int):
+    if not issue_exists(uid):
+        raise HTTPException(status_code=404, detail="Issue Not Found.")
+
+    if not os.path.exists(COMMENTS_FILE):
+        with open(COMMENTS_FILE, "w", encoding="utf-8") as file:
+            json.dump(initial_comment, file, indent=2)
+
+    with open(COMMENTS_FILE, "r", encoding="utf-8") as file:
+        comments = json.load(file)
+
+    result = []
+    for c in comments:
+        if c["uid"] == uid:
+            entry = {
+                "comment_no": c["comment_no"],
+                "roll": c["roll"],
+                "body": c["body"],
+                "solution": c["solution"],
+            }
+            if c["solution"]:
+                entry["votes_count"] = len(c["votes"])
+            result.append(entry)
+
+    return result
+
+#--------ADMIN PERMISSIONS--------#
+
