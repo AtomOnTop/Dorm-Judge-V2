@@ -78,8 +78,7 @@ def new_issue_id() -> int:
 
     with open(ISSUES_FILE,"r",encoding="utf-8") as file:
             issue_list = json.load(file)
-            issue_list.sort(reverse = True, key= lambda x:x["uid"])
-            return issue_list[0].get("uid")+1
+            return max((i["uid"] for i in issue_list), default=-1) + 1
 
 def init_comment(comment: dict):
     if not os.path.exists(COMMENTS_FILE):
@@ -105,7 +104,11 @@ def new_comment_id(uid:int) -> int:
             if c["uid"] == uid:
                 numbers.append(c["comment_no"])
         numbers.sort(reverse=True)
-        return max(numbers[0],default=0)+1
+        try:
+            return max(numbers[0],default=0)+1
+        except:
+            pass
+            return 1
 
 #---- STUDENT(and ADMIN) ENDPOINTS----#
 #--------POSTING AN ISSUE--------------#
@@ -149,11 +152,15 @@ def post_comment(comment:Comment_Post):
         raise HTTPException(status_code=404, detail="User Not Found. Contact admin to add user.")
     if not issue_exists(comment.uid):
         raise HTTPException(status_code=404, detail="Issue Not Found.")
-
-    new_comment = {"roll": comment.roll, "uid": comment.uid, "body": comment.body,"solution": comment.solution, "comment_no": new_comment_id(comment.uid), "votes":[]}
-
+    
     with open(COMMENTS_FILE, "r+", encoding="utf-8") as file:
         data = json.load(file)
+        for issue in data:
+            if issue["uid"] == comment.uid:
+                if issue["status"] != "open":
+                    raise HTTPException(status_code=409,detail="Cannot comment on a closed issue.")
+    
+        new_comment = {"roll": comment.roll, "uid": comment.uid, "body": comment.body,"solution": comment.solution, "comment_no": new_comment_id(comment.uid), "votes":[]}
         data.append(new_comment)
         file.seek(0)
         file.truncate()
