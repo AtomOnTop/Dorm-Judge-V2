@@ -16,7 +16,10 @@ Every Student has the option to:
 **ADMIN**
 An admin has the option to:
 1) Post a *comment or solution to an existing issue* (`POST` request)
-2) Close or Reopen an existing issue(`PATCH` request)
+2) Create new user(`POST` Request)
 3) Delete an issue(`DELETE` request)
-4) Create new user(`POST` Request)
-5) Ban a user(`PATCH` request)
+4) Close or Reopen an existing issue(`PATCH` request)
+5) Ban or unban user(`PATCH` request)
+6) Subscribe to an issue(`PATCH` request)
+7) View issues(`GET` request)
+8) View comments of an issue(`GET` request)
