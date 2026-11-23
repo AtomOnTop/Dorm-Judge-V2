@@ -554,7 +554,7 @@ def admin_subscribe(roll:str, uid:int):
     return(f"Successfully subscribed {roll} to issue {uid}!")
     
 #--------VIEW ISSUES-------#
-@app.get("admin/view_issues", status_code=200, description="view all issues",tags=["admin"])
+@app.get("/admin/view_issues", status_code=200, description="view all issues",tags=["admin"])
 def admin_view_issues():
     issue_exists(0)  # Creates the issues file if it does not exist already
     with open(ISSUES_FILE, "r", encoding="utf-8") as file:
@@ -571,7 +571,7 @@ def admin_view_issues():
         for issue in issues
     ]
 
-@app.get("admin/view_issues/{uid}",status_code=200, description="view particular issues",tags=["admin"])
+@app.get("/admin/view_issues/{uid}",status_code=200, description="view particular issues",tags=["admin"])
 def admin_view_issues_2(uid:int) -> dict:
     if issue_exists(uid):
         with open(ISSUES_FILE, "r", encoding="utf-8") as file:
@@ -582,7 +582,7 @@ def admin_view_issues_2(uid:int) -> dict:
     raise HTTPException(status_code=404,detail="ISSUE NOT FOUND")
 
 #--------VIEW COMMENTS UNDER AN ISSUE--------#
-@app.get("admin/view_comments/{uid}", status_code=200,tags=["admin"])
+@app.get("/admin/view_comments/{uid}", status_code=200,tags=["admin"])
 def admin_view_comments(uid: int):
     if not issue_exists(uid):
         raise HTTPException(status_code=404, detail="Issue Not Found.")
