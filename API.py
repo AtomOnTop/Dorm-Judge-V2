@@ -289,7 +289,7 @@ def view_issues_2(uid:int) -> dict:
             issues = json.load(file)
             for issue in issues:
                 if(issue["uid"] == uid):
-                    return {"uid": issue["uid"],"author": issue["author"],"title": issue["title"],"status": issue["status"],"subs_count": len(issue["subs"])} 
+                    return {"uid": issue["uid"],"author": issue["author"],"title": issue["title"],"body": issue["body"],"status": issue["status"],"subs_count": len(issue["subs"])} 
     raise HTTPException(status_code=404,detail="ISSUE NOT FOUND")
 
 #--------VIEW COMMENTS UNDER AN ISSUE--------#
