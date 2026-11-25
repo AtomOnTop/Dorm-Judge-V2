@@ -159,6 +159,16 @@ def post_issue(issue:Issue_Post):
             file.truncate()
             json.dump(data, file, indent=2)
 
+        #UPDATE STUDENT SUBSCRIBED LIST
+        with open(STUDENT_FILE, "r+",encoding="utf-8") as file:
+                data = json.load(file)
+                for student in data:
+                    if student.get("roll") == issue.roll:
+                        student["subscribed_to"].append(new_uid)
+                file.seek(0)
+                file.truncate()
+                json.dump(data, file, indent=2)
+
         init_comment({"roll": issue.roll, "uid": new_uid, "body": issue.body,"solution": False, "comment_no": 1, "votes": []})
         return new_issue
     else:
