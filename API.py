@@ -23,7 +23,7 @@ COMMENTS_FILE = os.path.join(BASE_FOLDER,"comments.json")
 
 intial_students = [
     {"roll":"IC2026001","banned":False,"subscribed_to":[]},
-    {"roll":"IC2026006","banned":False,"subscribed_to":[]},
+    {"roll":"IC2026006","banned":False,"subscribed_to":[0]},
     {"roll":"BC2026029","banned":False,"subscribed_to":[]},
     {"roll":"IC2026052","banned":False,"subscribed_to":[]}
 ]
@@ -140,9 +140,9 @@ def validate_user(roll_no:str) -> str:
 #---- STUDENT ENDPOINTS----#
 #--------POSTING AN ISSUE--------------#
 class Issue_Post(BaseModel):
-    title: str = Field (min_length=1, max_length=100, examples=["Flush not working"])
+    title: str = Field (min_length=3, max_length=100, examples=["Flush not working"])
     roll: str = Field(min_length=9, max_length=9)
-    body: str = Field(examples=["Sir the flush is not working, please look into it"])
+    body: str = Field(min_length=5, examples=["Sir the flush is not working, please look into it"])
 
 @app.post("/post_issue",summary="post_an_issue",status_code=201,tags=["student"])
 def post_issue(issue:Issue_Post):
@@ -159,17 +159,17 @@ def post_issue(issue:Issue_Post):
             file.truncate()
             json.dump(data, file, indent=2)
 
-        #UPDATE STUDENT SUBSCRIBED LIST
-        with open(STUDENT_FILE, "r+",encoding="utf-8") as file:
-                data = json.load(file)
-                for student in data:
-                    if student.get("roll") == issue.roll:
-                        student["subscribed_to"].append(new_uid)
-                file.seek(0)
-                file.truncate()
-                json.dump(data, file, indent=2)
-
         init_comment({"roll": issue.roll, "uid": new_uid, "body": issue.body,"solution": False, "comment_no": 1, "votes": []})
+
+        with open(STUDENT_FILE, "r+", encoding="utf-8") as file:
+            data = json.load(file)
+            for student in data:
+                if student["roll"] == issue.roll:
+                    student["subscribed_to"].append(new_uid)
+                    break
+            file.seek(0)
+            file.truncate()
+            json.dump(data, file, indent=2)
         return new_issue
     else:
         raise HTTPException(status_code=404, detail="User Not Found. Contact admin to add user.")
@@ -212,7 +212,8 @@ def subscribe(roll:str|None = None, uid:int|None = None):
         raise HTTPException(status_code=403, detail="You are banned and cannot subscribe.")
     if(uid == None or not(issue_exists(uid))):
         raise HTTPException(status_code=404, detail="Issue Not Found.")
-
+    if not issue_is_open(uid):
+        raise HTTPException(status_code=409, detail="Cannot subscribe to a closed issue.")
     #Changing STUDENT_FILE:
     with open(STUDENT_FILE,"r+",encoding="utf-8") as file:
         data = json.load(file)
@@ -250,6 +251,8 @@ def vote(roll_no:str,issue_uid:int, comment_uid:int):
     if(not(issue_exists(issue_uid))):
         raise HTTPException(status_code=404,detail="Issue Does not exist")
 
+    if not issue_is_open(issue_uid):
+        raise HTTPException(status_code=409, detail="Cannot vote on a closed issue.")
     if not os.path.exists(COMMENTS_FILE):
         with open(COMMENTS_FILE, "w", encoding="utf-8") as file:
             json.dump(initial_comment, file, indent=2)
@@ -278,7 +281,9 @@ def unvote(roll_no:str,issue_uid:int, comment_uid:int):
         raise HTTPException(status_code=404,detail="User does not exist")
     if(not(issue_exists(issue_uid))):
         raise HTTPException(status_code=404,detail="Issue Does not exist")
-
+    if not issue_is_open(issue_uid):
+        raise HTTPException(status_code=409, detail="Cannot vote on a closed issue.")
+    
     if not os.path.exists(COMMENTS_FILE):
         with open(COMMENTS_FILE, "w", encoding="utf-8") as file:
             json.dump(initial_comment, file, indent=2)
@@ -399,32 +404,32 @@ def create_user(user:User_Create):
     if(validate_user(user.calling_user_roll) == ""):
         raise HTTPException(status_code=404, detail = "User does not exist")
 
-    #Check if user already exists:
-    if(user.role == "Student"):
-        if(student_exists(user.roll)):
-            raise HTTPException(status_code=409,detail="Student already exists")
-    elif(user.role == "Admin"):
-            if(admin_exists(user.roll)):
-                raise HTTPException(status_code=409,detail="Admin already exists")
+        # Roll validation
+    if user.role == "Student" and len(user.roll) != 9:
+        raise HTTPException(status_code=422, detail="Student roll must be exactly 9 characters")
+    if user.role == "Admin" and not user.roll.strip():
+        raise HTTPException(status_code=422, detail="Roll cannot be empty")
 
-    #If they dont already exist:
-    if(user.role == "Student"):
+    # Duplicate check across BOTH roles
+    if admin_exists(user.roll) or student_exists(user.roll):
+        raise HTTPException(status_code=409, detail="Roll number already exists")
+
+    if user.role == "Student":
         with open(STUDENT_FILE,"r+",encoding="utf-8") as file:
             data = json.load(file)
             data.append({"roll":user.roll,"banned":False,"subscribed_to":[]})
             file.seek(0)
             file.truncate()
             json.dump(data,file,indent=2)
-        return(f"Successfully Created Student {data} at students.json")
+        return {"created": user.roll, "role": "Student"}
 
-    if(user.role == "Admin"):
-            with open(ADMIN_FILE,"r+",encoding="utf-8") as file:
-                data = json.load(file)
-                data.append({"roll":user.roll,"name":user.name,"subscribed_to":[]})
-                file.seek(0)
-                file.truncate()
-                json.dump(data,file,indent=2)
-            return(f"Successfully Created Student {data} at students.json")
+    with open(ADMIN_FILE,"r+",encoding="utf-8") as file:
+        data = json.load(file)
+        data.append({"roll":user.roll,"name":user.name,"subscribed_to":[]})
+        file.seek(0)
+        file.truncate()
+        json.dump(data,file,indent=2)
+    return {"created": user.roll, "role": "Admin"}
 
 #-------DELETE AN ISSUE BY ITS UID--------#
 @app.delete("/delete_issue/{issue_uid}",description="Delete an exisiting issue, with all its comments",status_code=204,tags=["admin"])
@@ -511,6 +516,9 @@ def set_ban(roll: str, student_roll: str, banned: bool):
             raise HTTPException(status_code=403, detail="User is not admin")
     if(validate_user(roll) == ""):
             raise HTTPException(status_code=404, detail = "User does not exist")
+
+    if not student_exists(student_roll):
+        raise HTTPException(status_code=404, detail="Student not found")
 
     with open(STUDENT_FILE, "r+", encoding="utf-8") as file:
         data = json.load(file)
