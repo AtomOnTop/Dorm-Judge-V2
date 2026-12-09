@@ -1,4 +1,6 @@
 #-------IMPORTING LIBRARIES--------------#
+from numpy import roll
+
 from fastapi import FastAPI,HTTPException
 from pydantic import BaseModel, Field
 from typing import Literal
@@ -53,6 +55,8 @@ def student_exists(roll_no:str) -> bool:
     return False
 
 def is_banned(roll_no: str) -> bool:
+    if not roll_no:
+        raise HTTPException(status_code=401, detail="Authentication required: missing roll number.")
     if not os.path.exists(STUDENT_FILE):
         with open(STUDENT_FILE,"w",encoding="utf-8") as file:
             json.dump(intial_students,file,indent=2)
@@ -119,6 +123,8 @@ def new_comment_id(uid:int) -> int:
     return max(numbers, default=0) + 1
 
 def admin_exists(roll_no:str) -> bool:
+    if not roll_no:
+        raise HTTPException(status_code=401, detail="Authentication required: missing roll number.")
     if not os.path.exists(ADMIN_FILE):
         with open(ADMIN_FILE,"w",encoding="utf-8") as file:
             json.dump(intial_admins,file,indent=2)
@@ -131,6 +137,8 @@ def admin_exists(roll_no:str) -> bool:
     return False
 
 def validate_user(roll_no:str) -> str:
+    if not roll_no:
+        raise HTTPException(status_code=401, detail="Authentication required: missing roll number.")
     if admin_exists(roll_no):
         return "admin"
     if student_exists(roll_no):
@@ -183,6 +191,7 @@ class Comment_Post(BaseModel):
 
 @app.post("/post_comment",description="Posting a comment or solution to the issue",status_code=201,tags=["student"])
 def post_comment(comment:Comment_Post):
+    
     if is_banned(comment.roll):
         raise HTTPException(status_code=403, detail="You are banned and cannot comment.")
     if not student_exists(comment.roll):
@@ -206,7 +215,9 @@ def post_comment(comment:Comment_Post):
 """When the user subsctibes, we change the STUDENT_FILE and the ISSUES_FILE"""
 @app.patch("/subscribe",description="Subscribe to an issue",status_code=200,tags=["student"])
 def subscribe(roll:str|None = None, uid:int|None = None):
-    if(roll == None or not(student_exists(roll))):
+    if not roll:
+        raise HTTPException(status_code=401, detail="Authentication required: missing roll number.")
+    if not(student_exists(roll)):
         raise HTTPException(status_code=404, detail="User not Found. Contact admin to add user.")
     if is_banned(roll):
         raise HTTPException(status_code=403, detail="You are banned and cannot subscribe.")
@@ -244,6 +255,8 @@ def subscribe(roll:str|None = None, uid:int|None = None):
 """ Users can vote only on comments with the "solution" key's value as `True` """
 @app.patch("/vote/{roll_no}/{issue_uid}/{comment_uid}",status_code=200, description="Vote on a solution comment",tags=["student"])
 def vote(roll_no:str,issue_uid:int, comment_uid:int):
+    if not roll_no:
+        raise HTTPException(status_code=401, detail="Authentication required: missing roll number.")
     if(not(student_exists(roll_no))):
         raise HTTPException(status_code=404,detail="User does not exist")
     if is_banned(roll_no):
@@ -371,6 +384,8 @@ class Admin_Comment_Post(BaseModel):
 
 @app.post("/admin/post_comment",description="Posting a comment or solution to the issue",status_code=201,tags=["admin"])
 def admin_post_comment(comment:Admin_Comment_Post):
+    if not comment.roll:
+        raise HTTPException(status_code=401, detail="Authentication required: missing roll number.")
     if(validate_user(comment.roll) == "student"):
         raise HTTPException(status_code=403, detail="User is not admin")
     if(validate_user(comment.roll) == ""):
@@ -434,7 +449,10 @@ def create_user(user:User_Create):
 #-------DELETE AN ISSUE BY ITS UID--------#
 @app.delete("/delete_issue/{issue_uid}",description="Delete an exisiting issue, with all its comments",status_code=204,tags=["admin"])
 def delete_issue(roll:str,issue_uid : int):
+    if not roll:
+        raise HTTPException(status_code=401, detail="Authentication required: missing roll number.")
     if(validate_user(roll) == "student"):
+        
         raise HTTPException(status_code=403, detail="User is not admin")
     if(validate_user(roll) == ""):
         raise HTTPException(status_code=404, detail = "User does not exist")
@@ -488,6 +506,8 @@ def delete_issue(roll:str,issue_uid : int):
 #-------CLOSE / REOPEN AN ISSUE--------#
 @app.patch("/set_issue_status/{issue_uid}", description="Close or reopen an issue", status_code=200, tags=["admin"])
 def set_issue_status(roll: str, issue_uid: int, status: Literal["open", "closed"]):
+    if not roll:
+        raise HTTPException(status_code=401, detail="Authentication required: missing roll number.")
     if(validate_user(roll) == "student"):
             raise HTTPException(status_code=403, detail="User is not admin")
     if(validate_user(roll) == ""):
@@ -512,6 +532,8 @@ def set_issue_status(roll: str, issue_uid: int, status: Literal["open", "closed"
 #-------BAN / UNBAN A STUDENT--------#
 @app.patch("/set_ban/{student_roll}", description="Ban or unban a student", status_code=200, tags=["admin"])
 def set_ban(roll: str, student_roll: str, banned: bool):
+    if not roll:
+        raise HTTPException(status_code=401, detail="Authentication required: missing roll number.")
     if(validate_user(roll) == "student"):
             raise HTTPException(status_code=403, detail="User is not admin")
     if(validate_user(roll) == ""):
@@ -538,6 +560,8 @@ def set_ban(roll: str, student_roll: str, banned: bool):
 """When the user subsctibes, we change the ADMIN_FILE and the ISSUES_FILE"""
 @app.patch("/admin/subscribe",description="Subscribe to an issue",status_code=200,tags=["admin"])
 def admin_subscribe(roll:str, uid:int):
+    if not roll:
+        raise HTTPException(status_code=401, detail="Authentication required: missing roll number.")
     if(validate_user(roll) == "student"):
         raise HTTPException(status_code=403, detail="User is not admin")
     if(validate_user(roll) == ""):
@@ -573,7 +597,14 @@ def admin_subscribe(roll:str, uid:int):
     
 #--------VIEW ISSUES-------#
 @app.get("/admin/view_issues", status_code=200, description="view all issues",tags=["admin"])
-def admin_view_issues():
+def admin_view_issues(roll: str | None = None):
+    if not roll:
+        raise HTTPException(status_code=401, detail="Missing roll number")
+    role = validate_user(roll)
+    if role == "student":
+        raise HTTPException(status_code=403, detail="User is not admin")
+    if role == "":
+        raise HTTPException(status_code=404, detail="User does not exist")
     issue_exists(0)  # Creates the issues file if it does not exist already
     with open(ISSUES_FILE, "r", encoding="utf-8") as file:
         issues = json.load(file)
